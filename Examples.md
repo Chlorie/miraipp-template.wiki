@@ -102,7 +102,7 @@ int main()
 程序的大致结构都是一样的，像初始化的代码什么的也都是完全一致的。不过这次我们需要对非消息的事件进行处理，所以这次我们使用 `Session::subscribe_all_events` 函数来接收事件。
 
 ```cpp
-sess.subscribe_messages([&](const mirai::Event& event)
+sess.subscribe_all_events([&](const mirai::Event& event)
 {
     if (event.type() != mirai::EventType::group_message) return;
     const auto& e = event.get<mirai::GroupMessage>();
