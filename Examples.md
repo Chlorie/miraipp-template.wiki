@@ -30,13 +30,7 @@ mirai::Session sess(/* auth key */, /* QQ */);
 sess.config({}, true);
 ```
 
-开启了服务端以后接下来就要开启我们这边的 WebSocket 客户端了。
-
-```cpp
-sess.start_websocket_client();
-```
-
-WebSocket 开启了以后我们就可以开始处理消息了。要接收消息并处理的话，我们应该使用 `Session::subscribe_messages` 函数来开启一个连接。这个函数接受两个参数，第一个为收到消息以后的回调函数，第二个为执行产生异常时的异常处理函数。本项目使用了一些现代 C++ 的方法和范式，利用现代 C++ 的特性我们可以让代码变得更简洁，比如这里的回调函数我们可以就地写一个 lambda 表达式而不用大费周章地写一个 C++03 式的 functor。如果对现代 C++ 特性不熟悉的话现在是时候去补一补课了。
+WebSocket 开启了以后我们就可以开始处理消息了。要接收消息并处理的话，我们应该使用 `Session::subscribe_messages` 函数来开启一个连接。如果在开启连接时我们的客户端还没有开启，那么 Mirai++ 会自动为我们在另一个线程上开启客户端。`Session::subscribe_messages` 这个函数接受两个参数，第一个为收到消息以后的回调函数，第二个为执行产生异常时的异常处理函数。本项目使用了一些现代 C++ 的方法和范式，利用现代 C++ 的特性我们可以让代码变得更简洁，比如这里的回调函数我们可以就地写一个 lambda 表达式而不用大费周章地写一个 C++03 式的 functor。如果对现代 C++ 特性不熟悉的话现在是时候去补一补课了。
 
 Mirai++ 也提供了一些比较方便的函数和类，比如这里的异常处理函数我们可以直接使用将所有异常的信息输出到控制台里的 `error_logger`。（注：`Session::subscribe_*` 一类函数是有返回值的，它们返回一个表示 WebSocket 连接的类型为 `Connection` 的对象的引用，若要在后面手动关闭连接，可以将这个返回值保存下来。这里我们不需要手动关闭连接，所以可以不保存这个连接，让 `sess` 被销毁时自动关闭。）
 
@@ -83,7 +77,6 @@ int main()
 {
     mirai::Session sess(/* auth key */, /* QQ */);
     sess.config({}, true);
-    sess.start_websocket_client();
     sess.subscribe_messages([&](const mirai::Event& event)
     {
         if (event.type() != mirai::EventType::group_message) return;
@@ -159,7 +152,6 @@ int main()
 {
     mirai::Session sess(/* auth key */, /* QQ */);
     sess.config({}, true);
-    sess.start_websocket_client();
     sess.subscribe_all_events([&](const mirai::Event& event)
     {
         event.dispatch([&](const mirai::GroupMessage& e)
@@ -203,7 +195,6 @@ int main()
 {
     mirai::Session sess(/* auth key */, /* QQ */);
     sess.config({}, true);
-    sess.start_websocket_client();
     sess.subscribe_all_events([&](const mirai::Event& event)
     {
         event.dispatch([&](const mirai::GroupMessage& e)
@@ -219,6 +210,93 @@ int main()
             sess.send_group_message(e.group.id, u8"不许撤回", e.message_id);
         });
     }, mirai::error_logger);
+    std::cin.get();
+    return 0;
+}
+```
+
+# 4. 来自未来的消息
+
+万物的答案是什么？
+
+如果用这种问题问我们可怜的 bot，它一定会绞尽脑汁使劲想上一阵子吧。在这一节中我们就要实现这样一个功能——在群内发送 “@bot xxx的答案是什么？”，让 bot 想十秒以后再回复 “xxx的答案是 42”。
+
+这个问题需要分成几部分来考虑，首先就是解决匹配消息的问题。前一节中讲过，`Message` 类提供了不少方便用来处理消息的函数，其中 `Message::stringify` 就是这样一个很有用的函数，它把整个消息处理成一个包含其全部信息的字符串，比如说 “@123456 Hi!” 这样一条消息在经过 `stringify` 以后就会成为 `"{at:123456} Hi!"`。
+
+获得这样的字符串以后我们就很容易使用正则表达式来匹配了。这样我们的 `GroupMessage` 消息处理函数就会变成大概这样。注意一点，要使用正则表达式匹配的话，你需要先包含 `<regex>` 头文件哦！（注：MSVC 的正则表达式库速度一直是个硬伤，换用别的正则表达式库也是一样的，比如说 boost-regex。后面要说的 `parse` 函数也是兼容 boost-regex的。说两句题外话，本节中的正则表达式是静态不变的，而且在编译时就已知，那么一定有什么方法在编译时生成效率超高的代码不是吗？如果你喜欢玩最前沿的东西，那么你或许会想看看编译时计算大神 [Hana Dusíková](https://twitter.com/hankadusikova) 的[编译时正则表达式库](https://github.com/hanickadot/compile-time-regular-expressions)的。）
+
+```cpp
+event.dispatch([&](const mirai::GroupMessage& e)
+{
+    const std::string str = e.message.content.stringify();
+    static const std::regex reg(u8R"re(\{at:(\d+)\}\s*(.*)的答案是什么？)re");
+    std::smatch match;
+    if (!std::regex_match(str, match, reg)) return;
+});
+```
+
+这样进行正则匹配，我们就把不符合格式的消息都筛掉了，但是要怎么样才能把我们想要的 QQ 号从那个捕获组 `(\d+)` 中提取出来呢？Mirai++ 提供了一个便捷的函数，可以直接从正则匹配的结果中处理出我们想要的类型的信息。多说无益，看一下使用例就能大致明白了。
+
+```cpp
+const auto [qq, question] = mirai::utils::parse_captures<void, int64_t, std::string>(match);
+```
+
+C++ 的正则表达式包含了一个隐含的捕获组，它是我们匹配到的整个字符串。我们写的正则表达式里面还有 2 个捕获组，`(\d+)` 捕获我们要的 QQ 号，以及 `(.*)` 捕获我们想要的问题，所以这里我们一共有 3 个捕获组。我们希望忽略（即想要返回 `void`）第 0 个捕获组，将第 1 个捕获组（QQ 号）处理成整数类型，将第 2 个捕获组（问题内容）原封不动给我们截出来（即字符串）。处理好的数据是一个包含我们想要的 2 个数据的元组 `std::tuple<int64_t, std::string>`，我们可以用 C++17 的[结构化绑定](https://zh.cppreference.com/w/cpp/language/structured_binding)把它的元素提取出来。（注：结构化绑定就是前面的 `const auto [qq, question]` 这一段，用它我们可以非常方便地将一个元组拆成多个变量。）
+
+获取了 QQ 号，下面的步骤就简单了：比较 QQ 号是不是我们 bot 的，如果是的话，就让本线程休眠 10 秒，然后发送那个答案。
+
+```cpp
+if (qq != sess.qq()) return;
+using namespace std::literals;
+std::this_thread::sleep_for(10s);
+sess.send_group_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
+```
+
+（注：有没有人看到那个 `10s` 感觉很吃惊呢？这个是早在 C++11 就加入的用户[自定义字面量 (UDL)](https://zh.cppreference.com/w/cpp/language/user_literal)，使用起来非常方便而且阅读起来很直观。要使用标准库定义的这些 UDL 的话，使用命名空间 `std::literals` 即可。）
+
+编译运行一下代码，测试一下看看 bot 的反应如何？什么？你说它被问傻了？
+
+这里暴露出我们现在代码的一个问题：因为我们的 WebSocket 客户端是单线程的，所以在接收到消息，当前线程被休眠 10s 的时候，整个消息处理的循环都需要等待这一个处理速度极慢的消息完成工作才能继续。这里的示例代码仅仅是一个示范，现实中我们可能确实会遇到这种处理速度慢的消息（比如如果在某些情况下需要 bot 发送图片等等）。我们可以使用多线程的方法解决这个问题。（注：C++20 的协程被主流编译器支持了以后也许可以有更好的异步解决方法。）
+
+在 Mirai++ 中要使用多线程处理消息是非常容易的：实际上 `Session::subscribe_*` 系列的函数都是有第三个参数的，其类型为 `ExecutionPolicy`，表示该连接接收消息时的处理策略，默认为 `ExecutionPolicy::single_thread`。如果要使用线程池进行消息处理的话，只需要把这个参数改为 `ExecutionPolicy::thread_pool` 即可。
+
+```cpp
+sess.subscribe_all_events(/* 消息处理回调函数 */, mirai::error_logger, mirai::ExecutionPolicy::thread_pool);
+```
+
+如果想要自定义线程池中的线程数量也可以提前启动线程池。
+
+```cpp
+sess.start_thread_pool(8); // 指定线程池中有 8 个线程
+```
+
+重新编译运行一次看看，你的 bot 有没有比之前更机灵一点？
+
+本节的完整代码：
+
+```cpp
+#include <mirai/mirai.h>
+#include <regex>
+
+int main()
+{
+    mirai::Session sess(/* auth key */, /* QQ */);
+    sess.config({}, true);
+    sess.subscribe_all_events([&](const mirai::Event& event)
+    {
+        event.dispatch([&](const mirai::GroupMessage& e)
+        {
+            const std::string str = e.message.content.stringify();
+            static const std::regex reg(u8R"re(\{at:(\d+)\}\s*(.*)的答案是什么？)re");
+            std::smatch match;
+            if (!std::regex_match(str, match, reg)) return;
+            const auto [qq, question] = mirai::utils::parse_captures<void, int64_t, std::string>(match);
+            if (qq != sess.qq()) return;
+            using namespace std::literals;
+            std::this_thread::sleep_for(10s);
+            sess.send_group_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
+        });
+    }, mirai::error_logger, mirai::ExecutionPolicy::thread_pool);
     std::cin.get();
     return 0;
 }
