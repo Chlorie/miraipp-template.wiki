@@ -1,8 +1,24 @@
 # 0. 准备工作
 
-本项目是基于 [Mirai HTTP API](https://github.com/mamoe/mirai-api-http) 的，所以在使用之前请先按照其 README 文件中给出的步骤配置好插件，确认运行正常以后再进行下面的操作。
+本项目是基于 [Mirai HTTP API](https://github.com/mamoe/mirai-api-http) 的，所以在使用之前请先按照其 README 文件中给出的步骤配置好插件，确认运行正常以后再进行下面的操作：
 
-配置好插件以后就可以克隆本项目尝试编译了，在编译之前请确认好本项目依赖的各个外部库是否正确安装。项目中的 `main.cpp` 中只有几行代码，用来测试包含文件目录是否正确以及是否能够成功编译。如果编译通过了就可以继续下面的部分了。
+配置好插件以后就可以开始尝试本项目了。这里我给出两种方法使用本项目：
+
+1. 直接 clone 本项目，可以用 GitHub 的 GUI 程序也可以直接用命令行。
+```bash
+git clone https://github.com/Chlorie/miraipp-template.git MyBot
+cd MyBot
+git submodule update --init
+```
+
+2. 使用模板创建新 repo，因为 GitHub 的模板并不能同时复制 submodule 所以需要手动添加 submodule 到新的 repo 中。创建好新的 repo 以后 clone 到本地：
+```bash
+git clone https://github.com/YourGitHubName/YourRepo.git MyBot
+cd MyBot
+git submodule add https://github.com/Chlorie/miraipp-library.git project/miraipp
+```
+
+之后就可以克隆本项目尝试编译了，在编译之前请确认好本项目依赖的各个外部库是否正确安装。项目中的 `main.cpp` 中只有几行代码，用来测试包含文件目录是否正确以及是否能够成功编译。如果编译通过了就可以继续下面的部分了。
 
 # 1. 来写一个人类本质 bot
 
