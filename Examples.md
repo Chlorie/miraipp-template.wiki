@@ -34,10 +34,31 @@ int main()
 }
 ```
 
+首先，Mirai++ 中的所有群号（类型 `gid_t`），QQ 号（类型 `uid_t`）以及消息号（类型 `msgid_t`）均为不同的类型，这样可以提供更好的类型安全性，降低 API 错用的可能性。要从一个 64 位整数构造一个 QQ 号的话，可以直接用构造函数：
+
+```cpp
+mirai::uid_t qq(123456789);
+```
+
+或者可以使用 UDL（用户定义字面量）来简便地构造 `uid_t`，使用 UDL 需要先使用 Mirai++ 的 UDL 命名空间（这同时也会拉入标准库中的所有 UDL，包括用类似 `"hello"s` 的 `s` 后缀来获得 `std::string` 字符串，用 `10min` 或者 `2ms` 等方法来构造时间间隔等等）：
+
+```cpp
+using namespace mirai::literals;
+auto qq = 123456789_uid;
+```
+
+构造群号同理：
+
+```cpp
+auto group = 192837465_gid;
+// or
+mirai::gid_t group(192837465);
+```
+
 Mirai HTTP API中几乎所有的操作都需要通过一个有效的 session 来发起，在Mirai++ 中 `Session` 类就是对此的抽象。使用前面在配置插件时候设置的 auth key 以及 bot 的 QQ 号来创建一个 session。**注意要先在 Mirai Console 当中登录 bot 的 QQ**，Mirai++ 不提供（也无法提供）登录的接口。
 
 ```cpp
-mirai::Session sess(/* auth key */, /* QQ */);
+mirai::Session sess("myauthkey", 987654321_uid); // example
 ```
 
 虽然也可以通过 HTTP 轮询的方法获取事件以及消息（使用 `fetch` 以及 `peek` 系列函数），~~但是为了少写几行代码~~我们这里使用 WebSocket 来接受并且处理消息。在 Mirai HTTP API 的设置当中确实有 WebSocket 的开启和关闭的选项，但是 API 作者也有强调过不要在那个设置文档里面进行全局的设置，建议对单个的 session 进行设置。所以接下来我们就调整本 session 的设置，开启 WebSocket。在 Mirai++ 库中，有些函数的某些参数是可选的（类型为 `utils::OptionalParam<T>`），这些可选参数可以使用默认构造（使用默认初始化 `{}` 或者空指针 `nullptr` 来初始化）来表示空值。比如 session 设置（`Session::config`）中有两个参数：第一个参数为缓存大小，这里我们不希望改动所以采用默认值；第二个参数为是否开启 WebSocket，因为我们要开启所以传递 `true` 值。
@@ -263,12 +284,9 @@ C++ 的正则表达式包含了一个隐含的捕获组，它是我们匹配到�
 
 ```cpp
 if (qq != sess.qq()) return;
-using namespace std::literals;
 std::this_thread::sleep_for(10s);
 sess.send_group_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
 ```
-
-（注：有没有人看到那个 `10s` 感觉很吃惊呢？这个是早在 C++11 就加入的用户[自定义字面量 (UDL)](https://zh.cppreference.com/w/cpp/language/user_literal)，使用起来非常方便而且阅读起来很直观。要使用标准库定义的这些 UDL 的话，使用命名空间 `std::literals` 即可。）
 
 编译运行一下代码，测试一下看看 bot 的反应如何？什么？你说它被问傻了？
 
@@ -308,7 +326,6 @@ int main()
             if (!std::regex_match(str, match, reg)) return;
             const auto [qq, question] = mirai::utils::parse_captures<void, int64_t, std::string>(match);
             if (qq != sess.qq()) return;
-            using namespace std::literals;
             std::this_thread::sleep_for(10s);
             sess.send_group_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
         });
