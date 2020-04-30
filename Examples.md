@@ -100,7 +100,7 @@ if (auto ptr = event.get_if<mirai::GroupMessage>()) // 同上，get_if 的参数
 获得了我们想要的群消息事件以后，我们就可以处理消息了。消息本身的具体结构请直接打开消息结构的头文件查阅。因为我们要做的是一个人类本质 bot，所以这里不用对消息进行什么检查，直接使用 `Session::send_group_message` 函数原样发送到消息所在的群里就好了。
 
 ```cpp
-sess.send_group_message(e.sender.group.id, e.message.content);
+sess.send_message(e.sender.group.id, e.message.content);
 ```
 
 至此，我们的复读机 bot 就写好了。是不是比想象中的简单？编译运行起来试试看吧！
@@ -118,7 +118,7 @@ int main()
     {
         if (event.type() != mirai::EventType::group_message) return;
         const auto& e = event.get<mirai::GroupMessage>();
-        sess.send_group_message(e.sender.group.id, e.message.content);
+        sess.send_message(e.sender.group.id, e.message.content);
     }, mirai::error_logger);
     std::cin.get();
     return 0;
@@ -136,7 +136,7 @@ sess.subscribe_all_events([&](const mirai::Event& event)
 {
     if (event.type() != mirai::EventType::group_message) return;
     const auto& e = event.get<mirai::GroupMessage>();
-    sess.send_group_message(e.sender.group.id, e.message.content);
+    sess.send_message(e.sender.group.id, e.message.content);
 }, mirai::error_logger);
 ```
 
@@ -148,7 +148,7 @@ sess.subscribe_all_events([&](const mirai::Event& event)
     event.dispatch([&](const mirai::GroupMessage& e)
     {
         // 这里是处理群消息的代码，负责人类本质
-        sess.send_group_message(e.sender.group.id, e.message.content);
+        sess.send_message(e.sender.group.id, e.message.content);
     });
     event.dispatch([&](const mirai::GroupRecallEvent& e)
     {
@@ -171,7 +171,7 @@ event.dispatch<mirai::GroupMessage>([&](const auto& e)
 要实现防撤回的话当然是可以直接把这条被撤回消息的内容原样不动复读一遍的，不过这样好像没有什么针对性啊……我们不如直接引用回复那条被撤回的消息让他更尴尬（问题发言）。在处理群消息撤回事件的 lambda 表达式的函数体里面加上这一行：
 
 ```cpp
-sess.send_group_message(e.group.id, u8"不许撤回", e.message_id);
+sess.send_message(e.group.id, u8"不许撤回", e.message_id);
 ```
 
 可以看到这次调用消息发送函数时使用了 3 个参数，当发送的消息是对某一条消息的回复的时候就可以使用这第 3 个参数标明要回复的消息的 ID。同时也注意到这里的第 2 个参数并不是 `Message` 类型的对象而是一个字符串。因为大量的消息可能都是纯文本消息，所以 Mirai++ 提供了这种方便使用的函数重载，在发送消息时候如果是纯文本可以直接用字符串。
@@ -193,11 +193,11 @@ int main()
     {
         event.dispatch([&](const mirai::GroupMessage& e)
         {
-            sess.send_group_message(e.sender.group.id, e.message.content);
+            sess.send_message(e.sender.group.id, e.message.content);
         });
         event.dispatch([&](const mirai::GroupRecallEvent& e)
         {
-            sess.send_group_message(e.group.id, u8"不许撤回", e.message_id);
+            sess.send_message(e.group.id, u8"不许撤回", e.message_id);
         });
     }, mirai::error_logger);
     std::cin.get();
@@ -217,7 +217,7 @@ Mirai HTTP API 发来的消息是以消息链的形式构成的，消息的不�
 if (e.message.content == "!ping")
 {
     const auto msg = mirai::Message(mirai::msg::At{ e.sender.id }) + " pong!";
-    sess.send_group_message(e.sender.group.id, msg);
+    sess.send_message(e.sender.group.id, msg);
 }
 ```
 
@@ -239,12 +239,12 @@ int main()
             if (e.message.content == "!ping")
             {
                 const auto msg = mirai::Message(mirai::msg::At{ e.sender.id }) + " pong!";
-                sess.send_group_message(e.sender.group.id, msg);
+                sess.send_message(e.sender.group.id, msg);
             }
         });
         event.dispatch([&](const mirai::GroupRecallEvent& e)
         {
-            sess.send_group_message(e.group.id, u8"不许撤回", e.message_id);
+            sess.send_message(e.group.id, u8"不许撤回", e.message_id);
         });
     }, mirai::error_logger);
     std::cin.get();
@@ -285,7 +285,7 @@ C++ 的正则表达式包含了一个隐含的捕获组，它是我们匹配到�
 ```cpp
 if (qq != sess.qq()) return;
 std::this_thread::sleep_for(10s);
-sess.send_group_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
+sess.send_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
 ```
 
 编译运行一下代码，测试一下看看 bot 的反应如何？什么？你说它被问傻了？
@@ -327,7 +327,7 @@ int main()
             const auto [qq, question] = mirai::utils::parse_captures<void, int64_t, std::string>(match);
             if (qq != sess.qq()) return;
             std::this_thread::sleep_for(10s);
-            sess.send_group_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
+            sess.send_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
         });
     }, mirai::error_logger, mirai::ExecutionPolicy::thread_pool);
     std::cin.get();
