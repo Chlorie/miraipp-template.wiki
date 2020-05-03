@@ -258,34 +258,49 @@ int main()
 
 如果用这种问题问我们可怜的 bot，它一定会绞尽脑汁使劲想上一阵子吧。在这一节中我们就要实现这样一个功能——在群内发送 “@bot xxx的答案是什么？”，让 bot 想十秒以后再回复 “xxx的答案是 42”。
 
-这个问题需要分成几部分来考虑，首先就是解决匹配消息的问题。前一节中讲过，`Message` 类提供了不少方便用来处理消息的函数，其中 `Message::stringify` 就是这样一个很有用的函数，它把整个消息处理成一个包含其全部信息的字符串，比如说 “@123456 Hi!” 这样一条消息在经过 `stringify` 以后就会成为 `"{at:123456} Hi!"`。
+## 4.1. `match_types` 与结构化绑定
 
-获得这样的字符串以后我们就很容易使用正则表达式来匹配了。这样我们的 `GroupMessage` 消息处理函数就会变成大概这样。注意一点，要使用正则表达式匹配的话，你需要先包含 `<regex>` 头文件哦！（注：MSVC 的正则表达式库速度一直是个硬伤，换用别的正则表达式库也是一样的，比如说 boost-regex。后面要说的 `parse` 函数也是兼容 boost-regex的。说两句题外话，本节中的正则表达式是静态不变的，而且在编译时就已知，那么一定有什么方法在编译时生成效率超高的代码不是吗？如果你喜欢玩最前沿的东西，那么你或许会想看看编译时计算大神 [Hana Dusíková](https://twitter.com/hankadusikova) 的[编译时正则表达式库](https://github.com/hanickadot/compile-time-regular-expressions)的。）
+这个问题需要分成几部分来考虑，首先就是解决匹配消息的问题。前一节中讲过，`Message` 类提供了不少方便用来处理消息的函数。在这里，因为我们想要的消息格式非常固定，所以可以使用 `match_types` 函数来匹配并提取出各消息段。
+
+首先，因为下面会频繁用到一些命名空间，我们在这里定义一些命名空间别名让代码更简洁一些：
 
 ```cpp
-event.dispatch([&](const mirai::GroupMessage& e)
+namespace msg = mirai::msg;
+namespace ut = mirai::utils;
+```
+
+这里我们需要匹配的消息格式由一个 `At` 段和一个 `Plain`（纯文字）段组成，所以我们就可以采用如下的方式匹配这样的格式并且获取这两个消息段：
+
+```cpp
+// 与前面一样，这是在消息处理函数内部，e 是 const mirai::GroupMessage&
+const auto opt = e.message.content.match_types<msg::At, msg::Plain>();
+```
+
+`match_types` 函数返回的是一个 `std::optional`，当类型匹配成功的时候包含值，否则不包含值。其包含的值是一个元组（`std::tuple`），包含着对匹配成功的各个消息段的引用。这个 API 使用的时候大概就是这样：
+
+```cpp
+// 首先匹配模式，并且判断是否匹配成功
+if (const auto opt = e.message.content.match_types<msg::At, msg::Plain>())
 {
-    const std::string str = e.message.content.stringify();
-    static const std::regex reg(u8R"re(\{at:(\d+)\}\s*(.*)的答案是什么？)re");
-    std::smatch match;
-    if (!std::regex_match(str, match, reg)) return;
-});
+    const auto [at, plain] = *opt; // 将元组解构成我们想要的两部分
+    // 对 at 和 plain 进行处理
+}
 ```
 
-这样进行正则匹配，我们就把不符合格式的消息都筛掉了，但是要怎么样才能把我们想要的 QQ 号从那个捕获组 `(\d+)` 中提取出来呢？Mirai++ 提供了一个便捷的函数，可以直接从正则匹配的结果中处理出我们想要的类型的信息。多说无益，看一下使用例就能大致明白了。
+获得了两个消息段的值以后，我们就可以进行下面的操作了：判断 `at` 的目标是不是我们的 bot，判断 `plain` 是否以“的答案是什么？”结尾，休眠 10 秒，回复答案。
 
 ```cpp
-const auto [qq, question] = mirai::utils::parse_captures<void, int64_t, std::string>(match);
-```
-
-C++ 的正则表达式包含了一个隐含的捕获组，它是我们匹配到的整个字符串。我们写的正则表达式里面还有 2 个捕获组，`(\d+)` 捕获我们要的 QQ 号，以及 `(.*)` 捕获我们想要的问题，所以这里我们一共有 3 个捕获组。我们希望忽略（即想要返回 `void`）第 0 个捕获组，将第 1 个捕获组（QQ 号）处理成整数类型，将第 2 个捕获组（问题内容）原封不动给我们截出来（即字符串）。处理好的数据是一个包含我们想要的 2 个数据的元组 `std::tuple<int64_t, std::string>`，我们可以用 C++17 的[结构化绑定](https://zh.cppreference.com/w/cpp/language/structured_binding)把它的元素提取出来。（注：结构化绑定就是前面的 `const auto [qq, question]` 这一段，用它我们可以非常方便地将一个元组拆成多个变量。）
-
-获取了 QQ 号，下面的步骤就简单了：比较 QQ 号是不是我们 bot 的，如果是的话，就让本线程休眠 10 秒，然后发送那个答案。
-
-```cpp
-if (qq != sess.qq()) return;
-std::this_thread::sleep_for(10s);
-sess.send_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
+if (const auto opt = e.message.content.match_types<msg::At, msg::Plain>())
+{
+    const auto [at, plain] = *opt;
+    if (at.target != sess.qq()) return;
+    const std::string_view suffix = u8"的答案是什么？";
+    if (!ut::ends_with(plain.view(), suffix)) return;
+    std::this_thread::sleep_for(10s);
+    sess.send_message(e.sender.group.id, ut::strcat(
+        ut::remove_suffix(plain.view(), suffix.size()), u8"的答案是 42。"),
+        e.message.source.id);
+}
 ```
 
 编译运行一下代码，测试一下看看 bot 的反应如何？什么？你说它被问傻了？
@@ -306,6 +321,80 @@ sess.start_thread_pool(8); // 指定线程池中有 8 个线程
 
 重新编译运行一次看看，你的 bot 有没有比之前更机灵一点？
 
+本节代码：
+
+```cpp
+#include <mirai/mirai.h>
+#include <regex>
+
+int main()
+{
+    using namespace mirai::literals;
+    namespace msg = mirai::msg;
+    namespace ut = mirai::utils;
+
+    mirai::Session sess(/* auth key */, /* QQ */);
+    sess.config({}, true);
+    sess.subscribe_all_events([&](const mirai::Event& event)
+    {
+        event.dispatch([&](const mirai::GroupMessage& e)
+        {
+            if (const auto opt = e.message.content.match_types<msg::At, msg::Plain>())
+            {
+                const auto [at, plain] = *opt;
+                if (at.target != sess.qq()) return;
+                static constexpr std::string_view suffix = u8"的答案是什么？";
+                if (!ut::ends_with(plain.view(), suffix)) return;
+                std::this_thread::sleep_for(10s);
+                sess.send_message(e.sender.group.id, ut::strcat(
+                    ut::remove_suffix(plain.view(), suffix.size()), u8"的答案是 42。"),
+                    e.message.source.id);
+            }
+        });
+    }, mirai::error_logger, mirai::ExecutionPolicy::thread_pool);
+    std::cin.get();
+    return 0;
+}
+```
+
+## 4.2. `stringify` 与正则表达式
+
+当然，有的时候我们要匹配的内容可能需要更加灵活、复杂，只是这样单纯的判断字符串前后缀不一定能完成我们的工作，这时候我们可能需要一些更复杂的工具，比如正则表达式来解决问题。
+
+`Message` 类还提供了其他的帮助函数，`Message::stringify` 把整个消息处理成一个包含其全部信息的字符串，比如说 “@123456 Hi!” 这样一条消息在经过 `stringify` 以后就会成为 `"{at:123456} Hi!"`。
+
+获得这样的字符串以后我们就很容易使用正则表达式来匹配了。这样我们的 `GroupMessage` 消息处理函数就会变成大概这样。注意一点，要使用正则表达式匹配的话，你需要先包含 `<regex>` 头文件哦！（注：MSVC 的正则表达式库速度一直是个硬伤。如果你想换用 boost-regex 的话也是没有问题的，后面要说的 `parse` 函数兼容 boost-regex。说两句题外话，本节中的正则表达式是静态不变的，而且在编译时就已知，那么一定有什么方法在编译时生成效率超高的代码不是吗？如果你喜欢玩最前沿的东西，那么你或许会想看看编译时计算大神 [Hana Dusíková](https://twitter.com/hankadusikova) 的[编译时正则表达式库](https://github.com/hanickadot/compile-time-regular-expressions)的。）
+
+```cpp
+event.dispatch([&](const mirai::GroupMessage& e)
+{
+    const std::string str = e.message.content.stringify();
+    static const std::regex reg(u8R"re(\{at:(\d+)\}\s*(.*)的答案是什么？)re");
+    std::smatch match;
+    if (!std::regex_match(str, match, reg)) return;
+});
+```
+
+这样进行正则匹配，我们就把不符合格式的消息都筛掉了，但是要怎么样才能把我们想要的 QQ 号从那个捕获组 `(\d+)` 中提取出来呢？Mirai++ 提供了一个便捷的函数，可以直接从正则匹配的结果中处理出我们想要的类型的信息。多说无益，看一下使用例就能大致明白了。
+
+```cpp
+const auto [qq, question] = mirai::utils::parse_captures<void, int64_t, std::string>(match);
+```
+
+C++ 的正则表达式包含了一个隐含的捕获组，它是我们匹配到的整个字符串。我们写的正则表达式里面还有 2 个捕获组，`(\d+)` 捕获我们要的 QQ 号，以及 `(.*)` 捕获我们想要的问题，所以这里我们一共有 3 个捕获组。我们希望忽略（即想要返回 `void`）第 0 个捕获组，将第 1 个捕获组（QQ 号）处理成整数类型，将第 2 个捕获组（问题内容）原封不动给我们截出来（即字符串）。处理好的数据是一个包含我们想要的 2 个数据的元组 `std::tuple<int64_t, std::string>`，用上一节提到过的结构化绑定就可以将元组结构成多个变量。
+
+获取了 QQ 号，下面的步骤就简单了：比较 QQ 号是不是我们 bot 的，如果是的话，就让本线程休眠 10 秒，然后发送那个答案。
+
+```cpp
+if (qq != sess.qq()) return;
+std::this_thread::sleep_for(10s);
+sess.send_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
+```
+
+余下的部分就和前面一样了。
+
+这里有一点需要强调的就是，虽然可以使用 `stringify` 加 `regex` 解决所有问题，但是使用 `stringify` 会产生新的字符串，也就会造成更多的动态内存分配，降低程序运行的速度。这里建议如果要匹配的模式比较固定，最好还是先用 `match_types` 解构，之后再使用 `regex` 对解构后的 `Plain` 消息段做匹配以减少不必要的动态内存分配。
+
 本节的完整代码：
 
 ```cpp
@@ -314,6 +403,9 @@ sess.start_thread_pool(8); // 指定线程池中有 8 个线程
 
 int main()
 {
+    using namespace mirai::literals;
+    namespace ut = mirai::utils;
+
     mirai::Session sess(/* auth key */, /* QQ */);
     sess.config({}, true);
     sess.subscribe_all_events([&](const mirai::Event& event)
@@ -324,7 +416,7 @@ int main()
             static const std::regex reg(u8R"re(\{at:(\d+)\}\s*(.*)的答案是什么？)re");
             std::smatch match;
             if (!std::regex_match(str, match, reg)) return;
-            const auto [qq, question] = mirai::utils::parse_captures<void, int64_t, std::string>(match);
+            const auto [qq, question] = ut::parse_captures<void, int64_t, std::string>(match);
             if (qq != sess.qq()) return;
             std::this_thread::sleep_for(10s);
             sess.send_message(e.sender.group.id, question + u8"的答案是 42", e.message.source.id);
