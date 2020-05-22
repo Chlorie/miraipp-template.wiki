@@ -4,25 +4,29 @@
 
 配置好插件以后就可以开始尝试本项目了。这里我给出两种方法使用本项目：
 
-1. 直接 clone 本项目，可以用 GitHub 的 GUI 程序也可以直接用命令行。
-```bash
+1. 直接 clone 本项目，可以用 GitHub 的 GUI 程序，如果对命令行比较熟悉的话也可以直接用命令行。
+```sh
 git clone https://github.com/Chlorie/miraipp-template.git MyBot
 cd MyBot
 git submodule update --init
 ```
 
 2. 使用模板创建新 repo，因为 GitHub 的模板并不能同时复制 submodule 所以需要手动添加 submodule 到新的 repo 中。创建好新的 repo 以后 clone 到本地：
-```bash
+```sh
 git clone https://github.com/YourGitHubName/YourRepo.git MyBot
 cd MyBot
 git submodule add https://github.com/Chlorie/miraipp-library.git project/miraipp
 ```
 
-之后就可以克隆本项目尝试编译了，在编译之前请确认好本项目依赖的各个外部库是否正确安装。项目中的 `main.cpp` 中只有几行代码，用来测试包含文件目录是否正确以及是否能够成功编译。如果编译通过了就可以继续下面的部分了。
+之后就可以克隆本项目尝试编译了，在编译之前请确认好本项目依赖的各个外部库是否正确安装。项目中的 `main.cpp` 中只有几行代码，用来测试包含文件目录是否正确以及是否能够成功编译。如果要更新 Mirai++ 的话，运行
+```sh
+git submodule update --remote
+```
+即可。
 
 # 1. 来写一个人类本质 bot
 
-众所周知，人类的本质是复读机（确信）。下面作为示例我就来一步一步地使用 Mirai++ 实现一个复读 bot。先找到 `/project/app/main.cpp`，可以看到里面有几行默认的代码，我们就从这里出发。
+众所周知，人类的本质是复读机（确信）。下面作为示例我就来一步一步地使用 Mirai++ 实现一个复读 bot。先找到 `/project/app/main.cpp`，其中就是一个复读机的示例代码，如果那一段示例代码可以无问题看懂的话就可以跳过这一节。如果仍想要更详细的解释的话，我们就从下面的这个空白模板出发！
 
 ```cpp
 #include <mirai/mirai.h>
@@ -305,7 +309,7 @@ if (const auto opt = e.message.content.match_types<msg::At, msg::Plain>())
 
 编译运行一下代码，测试一下看看 bot 的反应如何？什么？你说它被问傻了？
 
-这里暴露出我们现在代码的一个问题：因为我们的 WebSocket 客户端是单线程的，所以在接收到消息，当前线程被休眠 10s 的时候，整个消息处理的循环都需要等待这一个处理速度极慢的消息完成工作才能继续。这里的示例代码仅仅是一个示范，现实中我们可能确实会遇到这种处理速度慢的消息（比如如果在某些情况下需要 bot 发送图片等等）。我们可以使用多线程的方法解决这个问题。（注：C++20 的协程被主流编译器支持了以后也许可以有更好的异步解决方法。）
+这里暴露出我们现在代码的一个问题：因为我们的 WebSocket 客户端是单线程的，所以在接收到消息，当前线程被休眠 10s 的时候，整个消息处理的循环都需要等待这一个处理速度极慢的消息完成工作才能继续。这里的示例代码仅仅是一个示范，现实中我们可能确实会遇到这种处理速度慢的消息（比如如果在某些情况下需要 bot 发送图片等等）。我们可以使用多线程的方法解决这个问题。（注：C++20 的协程被主流编译器支持了以后也许可以有更好的异步解决方法，目前 MSVC 和 clang 都是支持部分协程功能的，不过目前我还是不会在这个项目当中添加这种实验性的内容的 ~~，毕竟我们的编译器都很脆弱时不时就会傲娇~~）
 
 在 Mirai++ 中要使用多线程处理消息是非常容易的：实际上 `Session::subscribe_*` 系列的函数都是有第三个参数的，其类型为 `ExecutionPolicy`，表示该连接接收消息时的处理策略，默认为 `ExecutionPolicy::single_thread`。如果要使用线程池进行消息处理的话，只需要把这个参数改为 `ExecutionPolicy::thread_pool` 即可。
 
